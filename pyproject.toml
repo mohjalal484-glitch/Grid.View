@@ -6,12 +6,13 @@ build-backend = "setuptools.build_meta"
 name = "grid-view"
 version = "0.1.0"
 description = "A mobile-friendly community gadget rental application"
-requires-python = ">=3.10"
+requires-python = ">=3.9"
 dependencies = [
   "Flask>=3.0,<4",
   "Flask-SQLAlchemy>=3.1,<4",
   "Flask-Login>=0.6,<1",
   "Flask-WTF>=1.2,<2",
+  "email-validator>=2.0,<3",
 ]
 
 [project.scripts]

@@ -4,12 +4,12 @@ Grid.View is a Python Flask marketplace for renting cameras, computers, audio ge
 
 ## Install and run
 
-Python 3.10 or newer is required.
+Python 3.9 or newer is required.
 
 ```bash
 python -m venv .venv
 source .venv/bin/activate
-pip install -e .
+pip install .
 export GRIDVIEW_SECRET_KEY="replace-with-a-long-random-secret"
 grid-view
 ```

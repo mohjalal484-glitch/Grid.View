@@ -2,6 +2,8 @@
 
 Grid.View is a Python Flask marketplace for renting cameras, computers, audio gear, phones, lighting, tools, and other useful equipment. It includes a responsive web experience that can be installed on phones as a Progressive Web App.
 
+The default market is India and listing prices are shown in INR (₹). Set `GRIDVIEW_REGION` and `GRIDVIEW_CURRENCY` to change the display market and currency code. Changing the currency label does not convert existing prices; amounts are stored as entered.
+
 ## Install and run
 
 Python 3.9 or newer is required.

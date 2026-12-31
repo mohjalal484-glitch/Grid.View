@@ -92,7 +92,7 @@ class GadgetForm(FlaskForm):
     title = StringField("Gadget name", validators=[DataRequired(), Length(max=120)])
     category = SelectField("Category", choices=[("Camera", "Camera"), ("Computer", "Computer"), ("Audio", "Audio & mics"), ("Phone", "Phones"), ("Lighting", "Lighting"), ("Tools", "Tools & machines"), ("Other", "Other")], validators=[DataRequired()])
     description = TextAreaField("Description", validators=[DataRequired(), Length(max=2000)])
-    daily_rate = DecimalField("Price per day ($)", validators=[DataRequired(), NumberRange(min=0.5, max=10000)], places=2)
+    daily_rate = DecimalField("Price per day", validators=[DataRequired(), NumberRange(min=0.5, max=1000000)], places=2)
     location = StringField("Pickup area", validators=[DataRequired(), Length(max=100)])
     image_url = StringField("Photo URL (optional)", validators=[Optional(), Length(max=500)])
 
@@ -121,6 +121,8 @@ def create_app(test_config=None):
         SESSION_COOKIE_HTTPONLY=True,
         SESSION_COOKIE_SAMESITE="Lax",
         MAX_CONTENT_LENGTH=10 * 1024 * 1024,
+        GRIDVIEW_REGION=os.environ.get("GRIDVIEW_REGION", "India"),
+        GRIDVIEW_CURRENCY=os.environ.get("GRIDVIEW_CURRENCY", "INR"),
     )
     if test_config:
         app.config.update(test_config)
@@ -137,7 +139,8 @@ def create_app(test_config=None):
 
     @app.context_processor
     def inject_globals():
-        return {"categories": ["All gear", "Camera", "Computer", "Audio", "Phone", "Lighting", "Tools", "Other"], "is_admin": current_user.is_authenticated and current_user.email in [e.strip().lower() for e in os.environ.get("GRIDVIEW_ADMIN_EMAILS", "").split(",") if e.strip()]}
+        symbols = {"INR": "₹", "USD": "$", "GBP": "£", "EUR": "€"}
+        return {"categories": ["All gear", "Camera", "Computer", "Audio", "Phone", "Lighting", "Tools", "Other"], "is_admin": current_user.is_authenticated and current_user.email in [e.strip().lower() for e in os.environ.get("GRIDVIEW_ADMIN_EMAILS", "").split(",") if e.strip()], "region": app.config["GRIDVIEW_REGION"], "currency_code": app.config["GRIDVIEW_CURRENCY"], "currency_symbol": symbols.get(app.config["GRIDVIEW_CURRENCY"], app.config["GRIDVIEW_CURRENCY"] + " ")}
 
     @app.route("/verification", methods=["GET", "POST"])
     @login_required

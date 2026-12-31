@@ -6,6 +6,8 @@ The default market is India and listing prices are shown in INR (₹). Set `GRID
 
 GPS is enabled by default. The browser requests location only after someone presses a “Near me” or “Add private GPS pin” button. Nearby search uses GPS-tagged listings within 50 km by default; set `GRIDVIEW_GPS_ENABLED=false` to disable it or `GRIDVIEW_GPS_RADIUS_KM` to change the radius. Exact listing coordinates are stored privately and never rendered on public listing pages. Deployed sites need HTTPS for browser geolocation; localhost is allowed for development.
 
+Owners can upload a JPG, PNG, or WebP gadget photo while publishing or editing a listing. Grid.View converts it to WebP and displays it automatically on the listing card and detail page. Photos are stored outside the source tree in `instance/listing_uploads` and served through the app. Set `GRIDVIEW_UPLOAD_FOLDER` to a persistent storage path when deploying.
+
 ## Install and run
 
 Python 3.9 or newer is required.

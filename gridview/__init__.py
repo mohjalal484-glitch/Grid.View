@@ -4,8 +4,9 @@ import math
 from pathlib import Path
 from datetime import date
 from werkzeug.utils import secure_filename
+from PIL import Image, ImageOps, UnidentifiedImageError
 
-from flask import Flask, abort, flash, redirect, render_template, request, url_for
+from flask import Flask, abort, flash, redirect, render_template, request, send_from_directory, url_for
 from flask_login import LoginManager, UserMixin, current_user, login_required, login_user, logout_user
 from flask_sqlalchemy import SQLAlchemy
 from flask_wtf import CSRFProtect, FlaskForm
@@ -128,12 +129,34 @@ def create_app(test_config=None):
         GRIDVIEW_CURRENCY=os.environ.get("GRIDVIEW_CURRENCY", "INR"),
         GRIDVIEW_GPS_ENABLED=os.environ.get("GRIDVIEW_GPS_ENABLED", "true").lower() in {"1", "true", "yes", "on"},
         GRIDVIEW_GPS_RADIUS_KM=float(os.environ.get("GRIDVIEW_GPS_RADIUS_KM", "50")),
+        GRIDVIEW_UPLOAD_FOLDER=os.environ.get("GRIDVIEW_UPLOAD_FOLDER", str(Path(app.instance_path) / "listing_uploads")),
     )
     if test_config:
         app.config.update(test_config)
     db.init_app(app)
     login_manager.init_app(app)
     csrf.init_app(app)
+
+    def save_listing_photo(upload):
+        if not upload or not upload.filename:
+            return None
+        try:
+            opened = Image.open(upload.stream)
+            if opened.format not in {"JPEG", "PNG", "WEBP"}:
+                raise ValueError("Use a JPG, PNG, or WebP gadget photo.")
+            if opened.width * opened.height > 40_000_000:
+                raise ValueError("That photo is too large to process. Choose an image under 40 megapixels.")
+            image = ImageOps.exif_transpose(opened)
+            image.thumbnail((1800, 1800))
+            if image.mode not in ("RGB", "RGBA"):
+                image = image.convert("RGB")
+            folder = Path(app.config["GRIDVIEW_UPLOAD_FOLDER"])
+            folder.mkdir(parents=True, exist_ok=True)
+            filename = secrets.token_hex(20) + ".webp"
+            image.save(folder / filename, format="WEBP", quality=84, method=5)
+            return url_for("listing_photo", filename=filename)
+        except (Image.DecompressionBombError, UnidentifiedImageError, OSError):
+            raise ValueError("That file isn’t a readable image. Choose a JPG, PNG, or WebP photo.")
 
     @login_manager.user_loader
     def load_user(user_id):
@@ -153,6 +176,10 @@ def create_app(test_config=None):
     def inject_globals():
         symbols = {"INR": "₹", "USD": "$", "GBP": "£", "EUR": "€"}
         return {"categories": ["All gear", "Camera", "Computer", "Audio", "Phone", "Lighting", "Tools", "Other"], "is_admin": current_user.is_authenticated and current_user.email in [e.strip().lower() for e in os.environ.get("GRIDVIEW_ADMIN_EMAILS", "").split(",") if e.strip()], "region": app.config["GRIDVIEW_REGION"], "currency_code": app.config["GRIDVIEW_CURRENCY"], "currency_symbol": symbols.get(app.config["GRIDVIEW_CURRENCY"], app.config["GRIDVIEW_CURRENCY"] + " "), "gps_enabled": app.config["GRIDVIEW_GPS_ENABLED"], "gps_radius_km": app.config["GRIDVIEW_GPS_RADIUS_KM"]}
+
+    @app.get("/uploads/<filename>")
+    def listing_photo(filename):
+        return send_from_directory(app.config["GRIDVIEW_UPLOAD_FOLDER"], filename)
 
     @app.route("/verification", methods=["GET", "POST"])
     @login_required
@@ -303,7 +330,15 @@ def create_app(test_config=None):
                 except (KeyError, ValueError):
                     flash("We couldn’t read that GPS location. Try sharing your location again.", "error")
                     return render_template("gadget_form.html", form=form, gadget=None, latitude=None, longitude=None, editing=False)
-            gadget = Gadget(**{key: form[key].data for key in ("title", "category", "description", "daily_rate", "location", "image_url")}, latitude=latitude, longitude=longitude, owner_id=current_user.id)
+            try:
+                uploaded_photo = save_listing_photo(request.files.get("image_file"))
+            except ValueError as error:
+                flash(str(error), "error")
+                return render_template("gadget_form.html", form=form, gadget=None, latitude=None, longitude=None, editing=False)
+            values = {key: form[key].data for key in ("title", "category", "description", "daily_rate", "location", "image_url")}
+            if uploaded_photo:
+                values["image_url"] = uploaded_photo
+            gadget = Gadget(**values, latitude=latitude, longitude=longitude, owner_id=current_user.id)
             db.session.add(gadget)
             db.session.commit()
             flash("Your gadget is live.", "success")
@@ -327,8 +362,17 @@ def create_app(test_config=None):
                 except (KeyError, ValueError):
                     flash("We couldn’t read that GPS location. Try sharing your location again.", "error")
                     return render_template("gadget_form.html", form=form, gadget=gadget, latitude=gadget.latitude, longitude=gadget.longitude, editing=True)
-            for key in ("title", "category", "description", "daily_rate", "location", "image_url"):
+            try:
+                uploaded_photo = save_listing_photo(request.files.get("image_file"))
+            except ValueError as error:
+                flash(str(error), "error")
+                return render_template("gadget_form.html", form=form, gadget=gadget, latitude=gadget.latitude, longitude=gadget.longitude, editing=True)
+            for key in ("title", "category", "description", "daily_rate", "location"):
                 setattr(gadget, key, form[key].data)
+            if uploaded_photo:
+                gadget.image_url = uploaded_photo
+            else:
+                gadget.image_url = form.image_url.data
             gadget.latitude, gadget.longitude = latitude, longitude
             db.session.commit()
             flash("Your listing was updated.", "success")

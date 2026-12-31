@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "grid-view"
+version = "0.1.0"
+description = "A mobile-friendly community gadget rental application"
+requires-python = ">=3.10"
+dependencies = [
+  "Flask>=3.0,<4",
+  "Flask-SQLAlchemy>=3.1,<4",
+  "Flask-Login>=0.6,<1",
+  "Flask-WTF>=1.2,<2",
+]
+
+[project.scripts]
+grid-view = "gridview:main"
+
+[tool.setuptools]
+packages = ["gridview"]
+include-package-data = true
+
+[tool.setuptools.package-data]
+gridview = ["templates/*.html", "static/*"]

@@ -1,5 +1,6 @@
 import os
 import secrets
+import math
 from pathlib import Path
 from datetime import date
 from werkzeug.utils import secure_filename
@@ -8,7 +9,7 @@ from flask import Flask, abort, flash, redirect, render_template, request, url_f
 from flask_login import LoginManager, UserMixin, current_user, login_required, login_user, logout_user
 from flask_sqlalchemy import SQLAlchemy
 from flask_wtf import CSRFProtect, FlaskForm
-from sqlalchemy import and_, or_
+from sqlalchemy import and_, inspect, or_, text
 from werkzeug.security import check_password_hash, generate_password_hash
 from wtforms import DateField, DecimalField, PasswordField, SelectField, StringField, TextAreaField
 from wtforms.validators import DataRequired, Email, Length, NumberRange, Optional
@@ -50,6 +51,8 @@ class Gadget(db.Model):
     description = db.Column(db.Text, nullable=False)
     daily_rate = db.Column(db.Numeric(8, 2), nullable=False)
     location = db.Column(db.String(100), nullable=False)
+    latitude = db.Column(db.Float)
+    longitude = db.Column(db.Float)
     image_url = db.Column(db.String(500))
     available = db.Column(db.Boolean, default=True, nullable=False)
     owner_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False)
@@ -123,6 +126,8 @@ def create_app(test_config=None):
         MAX_CONTENT_LENGTH=10 * 1024 * 1024,
         GRIDVIEW_REGION=os.environ.get("GRIDVIEW_REGION", "India"),
         GRIDVIEW_CURRENCY=os.environ.get("GRIDVIEW_CURRENCY", "INR"),
+        GRIDVIEW_GPS_ENABLED=os.environ.get("GRIDVIEW_GPS_ENABLED", "true").lower() in {"1", "true", "yes", "on"},
+        GRIDVIEW_GPS_RADIUS_KM=float(os.environ.get("GRIDVIEW_GPS_RADIUS_KM", "50")),
     )
     if test_config:
         app.config.update(test_config)
@@ -136,11 +141,18 @@ def create_app(test_config=None):
 
     with app.app_context():
         db.create_all()
+        # Add nullable GPS columns to existing SQLite installations without dropping data.
+        gadget_columns = {column["name"] for column in inspect(db.engine).get_columns("gadget")}
+        with db.engine.begin() as connection:
+            if "latitude" not in gadget_columns:
+                connection.execute(text("ALTER TABLE gadget ADD COLUMN latitude FLOAT"))
+            if "longitude" not in gadget_columns:
+                connection.execute(text("ALTER TABLE gadget ADD COLUMN longitude FLOAT"))
 
     @app.context_processor
     def inject_globals():
         symbols = {"INR": "₹", "USD": "$", "GBP": "£", "EUR": "€"}
-        return {"categories": ["All gear", "Camera", "Computer", "Audio", "Phone", "Lighting", "Tools", "Other"], "is_admin": current_user.is_authenticated and current_user.email in [e.strip().lower() for e in os.environ.get("GRIDVIEW_ADMIN_EMAILS", "").split(",") if e.strip()], "region": app.config["GRIDVIEW_REGION"], "currency_code": app.config["GRIDVIEW_CURRENCY"], "currency_symbol": symbols.get(app.config["GRIDVIEW_CURRENCY"], app.config["GRIDVIEW_CURRENCY"] + " ")}
+        return {"categories": ["All gear", "Camera", "Computer", "Audio", "Phone", "Lighting", "Tools", "Other"], "is_admin": current_user.is_authenticated and current_user.email in [e.strip().lower() for e in os.environ.get("GRIDVIEW_ADMIN_EMAILS", "").split(",") if e.strip()], "region": app.config["GRIDVIEW_REGION"], "currency_code": app.config["GRIDVIEW_CURRENCY"], "currency_symbol": symbols.get(app.config["GRIDVIEW_CURRENCY"], app.config["GRIDVIEW_CURRENCY"] + " "), "gps_enabled": app.config["GRIDVIEW_GPS_ENABLED"], "gps_radius_km": app.config["GRIDVIEW_GPS_RADIUS_KM"]}
 
     @app.route("/verification", methods=["GET", "POST"])
     @login_required
@@ -215,17 +227,28 @@ def create_app(test_config=None):
             abort(404)
         return send_file(Path(app.instance_path) / "private_verification" / filename, as_attachment=True)
 
-    @app.route("/")
+    @app.route("/", methods=["GET", "POST"])
     def home():
-        category = request.args.get("category", "All gear")
+        category = request.values.get("category", "All gear")
         query = Gadget.query.filter_by(available=True)
         if category != "All gear":
             query = query.filter_by(category=category)
-        search = request.args.get("q", "").strip()
+        search = request.values.get("q", "").strip()
         if search:
             query = query.filter(or_(Gadget.title.ilike(f"%{search}%"), Gadget.description.ilike(f"%{search}%"), Gadget.location.ilike(f"%{search}%")))
+        latitude, longitude = request.values.get("lat", type=float), request.values.get("lon", type=float)
+        nearby = app.config["GRIDVIEW_GPS_ENABLED"] and latitude is not None and longitude is not None and -90 <= latitude <= 90 and -180 <= longitude <= 180
         gadgets = query.order_by(Gadget.id.desc()).all()
-        return render_template("home.html", gadgets=gadgets, category=category, search=search)
+        if nearby:
+            def distance_km(gadget):
+                lat1, lat2 = math.radians(latitude), math.radians(gadget.latitude)
+                dlat = lat2 - lat1
+                dlon = math.radians(gadget.longitude - longitude)
+                a = math.sin(dlat / 2) ** 2 + math.cos(lat1) * math.cos(lat2) * math.sin(dlon / 2) ** 2
+                return 6371 * 2 * math.asin(math.sqrt(min(1, max(0, a))))
+            gadgets = [gadget for gadget in gadgets if gadget.latitude is not None and gadget.longitude is not None and distance_km(gadget) <= app.config["GRIDVIEW_GPS_RADIUS_KM"]]
+            gadgets.sort(key=distance_km)
+        return render_template("home.html", gadgets=gadgets, category=category, search=search, nearby=nearby)
 
     @app.route("/register", methods=["GET", "POST"])
     def register():
@@ -270,12 +293,47 @@ def create_app(test_config=None):
     def new_gadget():
         form = GadgetForm()
         if form.validate_on_submit():
-            gadget = Gadget(**{key: form[key].data for key in ("title", "category", "description", "daily_rate", "location", "image_url")}, owner_id=current_user.id)
+            latitude, longitude = None, None
+            if app.config["GRIDVIEW_GPS_ENABLED"]:
+                try:
+                    if request.form.get("latitude") or request.form.get("longitude"):
+                        latitude, longitude = float(request.form["latitude"]), float(request.form["longitude"])
+                        if not (-90 <= latitude <= 90 and -180 <= longitude <= 180):
+                            raise ValueError
+                except (KeyError, ValueError):
+                    flash("We couldn’t read that GPS location. Try sharing your location again.", "error")
+                    return render_template("gadget_form.html", form=form, gadget=None, latitude=None, longitude=None, editing=False)
+            gadget = Gadget(**{key: form[key].data for key in ("title", "category", "description", "daily_rate", "location", "image_url")}, latitude=latitude, longitude=longitude, owner_id=current_user.id)
             db.session.add(gadget)
             db.session.commit()
             flash("Your gadget is live.", "success")
             return redirect(url_for("gadget_detail", gadget_id=gadget.id))
-        return render_template("gadget_form.html", form=form)
+        return render_template("gadget_form.html", form=form, gadget=None, latitude=None, longitude=None, editing=False)
+
+    @app.route("/gadgets/<int:gadget_id>/edit", methods=["GET", "POST"])
+    @login_required
+    def edit_gadget(gadget_id):
+        gadget = db.get_or_404(Gadget, gadget_id)
+        if gadget.owner_id != current_user.id:
+            abort(403)
+        form = GadgetForm(obj=gadget)
+        if form.validate_on_submit():
+            latitude, longitude = None, None
+            if app.config["GRIDVIEW_GPS_ENABLED"] and (request.form.get("latitude") or request.form.get("longitude")):
+                try:
+                    latitude, longitude = float(request.form["latitude"]), float(request.form["longitude"])
+                    if not (-90 <= latitude <= 90 and -180 <= longitude <= 180):
+                        raise ValueError
+                except (KeyError, ValueError):
+                    flash("We couldn’t read that GPS location. Try sharing your location again.", "error")
+                    return render_template("gadget_form.html", form=form, gadget=gadget, latitude=gadget.latitude, longitude=gadget.longitude, editing=True)
+            for key in ("title", "category", "description", "daily_rate", "location", "image_url"):
+                setattr(gadget, key, form[key].data)
+            gadget.latitude, gadget.longitude = latitude, longitude
+            db.session.commit()
+            flash("Your listing was updated.", "success")
+            return redirect(url_for("gadget_detail", gadget_id=gadget.id))
+        return render_template("gadget_form.html", form=form, gadget=gadget, latitude=gadget.latitude, longitude=gadget.longitude, editing=True)
 
     @app.route("/gadgets/<int:gadget_id>")
     def gadget_detail(gadget_id):

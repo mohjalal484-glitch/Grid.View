@@ -4,6 +4,8 @@ Grid.View is a Python Flask marketplace for renting cameras, computers, audio ge
 
 The default market is India and listing prices are shown in INR (₹). Set `GRIDVIEW_REGION` and `GRIDVIEW_CURRENCY` to change the display market and currency code. Changing the currency label does not convert existing prices; amounts are stored as entered.
 
+GPS is enabled by default. The browser requests location only after someone presses a “Near me” or “Add private GPS pin” button. Nearby search uses GPS-tagged listings within 50 km by default; set `GRIDVIEW_GPS_ENABLED=false` to disable it or `GRIDVIEW_GPS_RADIUS_KM` to change the radius. Exact listing coordinates are stored privately and never rendered on public listing pages. Deployed sites need HTTPS for browser geolocation; localhost is allowed for development.
+
 ## Install and run
 
 Python 3.9 or newer is required.

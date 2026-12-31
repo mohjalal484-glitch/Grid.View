@@ -11,5 +11,6 @@
   </header>
   <main>{% with messages = get_flashed_messages(with_categories=true) %}{% if messages %}<div class="flash-stack">{% for category,message in messages %}<div class="flash {{ category }}">{{ message }}<button onclick="this.parentElement.remove()" aria-label="Dismiss">×</button></div>{% endfor %}</div>{% endif %}{% endwith %}{% block content %}{% endblock %}</main>
   <footer><a class="brand small" href="{{ url_for('home') }}"><span class="brand-mark">G</span> Grid<span class="brand-dot">.</span>View</a><span>Good gear gets more done when it gets shared.</span><span>{{ region }} · {{ currency_code }} · Built for your neighborhood <b>✳</b></span></footer>
+  <script src="{{ url_for('static', filename='location.js') }}" defer></script>
   <script>if ('serviceWorker' in navigator) addEventListener('load', () => navigator.serviceWorker.register('{{ url_for('static', filename='sw.js') }}'));</script>
 </body></html>

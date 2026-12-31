@@ -117,19 +117,30 @@ class KYCForm(FlaskForm):
 
 
 def create_app(test_config=None):
-    app = Flask(__name__)
+    instance_path = os.environ.get("GRIDVIEW_INSTANCE_PATH")
+    app = Flask(__name__, instance_path=instance_path) if instance_path else Flask(__name__)
+    secret_key = os.environ.get("GRIDVIEW_SECRET_KEY")
+    if os.environ.get("GRIDVIEW_ENV", "development").lower() == "production" and not secret_key:
+        raise RuntimeError("GRIDVIEW_SECRET_KEY must be set in production.")
+    database_url = os.environ.get("DATABASE_URL", "sqlite:///gridview.db")
+    if database_url.startswith("postgres://"):
+        database_url = "postgresql+psycopg://" + database_url[len("postgres://"):]
+    elif database_url.startswith("postgresql://"):
+        database_url = "postgresql+psycopg://" + database_url[len("postgresql://"):]
     app.config.update(
-        SECRET_KEY=os.environ.get("GRIDVIEW_SECRET_KEY", "dev-key-change-before-deploy-" + secrets.token_hex(16)),
-        SQLALCHEMY_DATABASE_URI=os.environ.get("DATABASE_URL", "sqlite:///gridview.db"),
+        SECRET_KEY=secret_key or "dev-key-change-before-deploy-" + secrets.token_hex(16),
+        SQLALCHEMY_DATABASE_URI=database_url,
         SQLALCHEMY_TRACK_MODIFICATIONS=False,
         SESSION_COOKIE_HTTPONLY=True,
         SESSION_COOKIE_SAMESITE="Lax",
+        SESSION_COOKIE_SECURE=os.environ.get("GRIDVIEW_COOKIE_SECURE", "false").lower() in {"1", "true", "yes", "on"},
         MAX_CONTENT_LENGTH=10 * 1024 * 1024,
         GRIDVIEW_REGION=os.environ.get("GRIDVIEW_REGION", "India"),
         GRIDVIEW_CURRENCY=os.environ.get("GRIDVIEW_CURRENCY", "INR"),
         GRIDVIEW_GPS_ENABLED=os.environ.get("GRIDVIEW_GPS_ENABLED", "true").lower() in {"1", "true", "yes", "on"},
         GRIDVIEW_GPS_RADIUS_KM=float(os.environ.get("GRIDVIEW_GPS_RADIUS_KM", "50")),
         GRIDVIEW_UPLOAD_FOLDER=os.environ.get("GRIDVIEW_UPLOAD_FOLDER", str(Path(app.instance_path) / "listing_uploads")),
+        GRIDVIEW_VERIFICATION_FOLDER=os.environ.get("GRIDVIEW_VERIFICATION_FOLDER", str(Path(app.instance_path) / "private_verification")),
     )
     if test_config:
         app.config.update(test_config)
@@ -181,6 +192,11 @@ def create_app(test_config=None):
     def listing_photo(filename):
         return send_from_directory(app.config["GRIDVIEW_UPLOAD_FOLDER"], filename)
 
+    @app.get("/healthz")
+    def healthz():
+        db.session.execute(text("SELECT 1"))
+        return {"status": "ok"}
+
     @app.route("/verification", methods=["GET", "POST"])
     @login_required
     def verification():
@@ -196,7 +212,7 @@ def create_app(test_config=None):
                 flash("Enter a valid date of birth.", "error")
             else:
                 # Files stay outside the static web directory and use opaque names.
-                folder = Path(app.instance_path) / "private_verification"
+                folder = Path(app.config["GRIDVIEW_VERIFICATION_FOLDER"])
                 folder.mkdir(parents=True, exist_ok=True)
                 saved = []
                 for uploaded in (id_file, selfie_file):
@@ -252,7 +268,7 @@ def create_app(test_config=None):
         filename = person.id_document_path if kind == "id" else person.selfie_path if kind == "selfie" else None
         if not filename:
             abort(404)
-        return send_file(Path(app.instance_path) / "private_verification" / filename, as_attachment=True)
+        return send_file(Path(app.config["GRIDVIEW_VERIFICATION_FOLDER"]) / filename, as_attachment=True)
 
     @app.route("/", methods=["GET", "POST"])
     def home():

@@ -22,6 +22,21 @@ grid-view
 
 Open `http://127.0.0.1:5000`. `python app.py` also starts the development server. SQLite data is stored in Flask's instance directory. Set `DATABASE_URL` to use a different SQLAlchemy database URL. For deployment, use a production WSGI server and HTTPS.
 
+## Container deployment
+
+Copy `.env.example` to `.env` and replace `GRIDVIEW_SECRET_KEY` with a long random value. Then run:
+
+```bash
+docker compose up --build
+```
+
+Open `http://localhost:8000`. Docker keeps the database, public listing photos, and private verification files in the `gridview_data` volume. When deploying behind HTTPS, set `GRIDVIEW_COOKIE_SECURE=true` and attach a persistent volume at `/data`.
+The deployment health endpoint is `GET /healthz`.
+
+## Railway setup
+
+Railway detects the root `Dockerfile`. Attach a persistent volume mounted at `/data`, set `GRIDVIEW_SECRET_KEY` to a random secret and set `GRIDVIEW_ADMIN_EMAILS` to the reviewer email. The container configures the instance, photo, and verification paths under `/data`. Generate a public service domain in Railway after the first deploy. For users in India, Railway’s currently listed Asia-Pacific deployment region is Singapore.
+
 ## Main features
 
 - Create an account, browse and search listings, and publish or pause your own gear.
@@ -35,6 +50,8 @@ Open `http://127.0.0.1:5000`. `python app.py` also starts the development server
 
 The app implements an operator reviewed verification workflow. The face check is a reviewer comparing the submitted selfie with the submitted ID photo; it is not Apple Face ID or automated biometric recognition. Private uploads are placed outside the public static directory and are only downloadable by configured reviewers. Set a strong secret, restrict server access and backups, use HTTPS, and define a retention/deletion policy before handling real customer documents. This starter does not integrate an identity vendor or provide regulated KYC/compliance certification.
 
+Payment processing is not included yet. The current booking flow reserves dates and verifies physical pickup and return, but it does not charge customers or transfer money to owners.
+
 ## Package layout
 
-`gridview/` contains the Flask Python package, templates, and static assets. `pip install -e .` installs the `grid-view` command.
+`gridview/` contains the Flask Python package, templates, and static assets. `pip install .` installs the `grid-view` command.

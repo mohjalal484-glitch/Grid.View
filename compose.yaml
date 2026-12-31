@@ -1,0 +1,20 @@
+services:
+  gridview:
+    build: .
+    ports:
+      - "${PORT:-8000}:8000"
+    environment:
+      GRIDVIEW_ENV: production
+      GRIDVIEW_SECRET_KEY: ${GRIDVIEW_SECRET_KEY:?Set GRIDVIEW_SECRET_KEY in .env}
+      GRIDVIEW_INSTANCE_PATH: /data
+      GRIDVIEW_UPLOAD_FOLDER: /data/listing_uploads
+      GRIDVIEW_VERIFICATION_FOLDER: /data/private_verification
+      GRIDVIEW_COOKIE_SECURE: ${GRIDVIEW_COOKIE_SECURE:-false}
+      GRIDVIEW_GPS_ENABLED: ${GRIDVIEW_GPS_ENABLED:-true}
+      GRIDVIEW_GPS_RADIUS_KM: ${GRIDVIEW_GPS_RADIUS_KM:-50}
+      GRIDVIEW_ADMIN_EMAILS: ${GRIDVIEW_ADMIN_EMAILS:-}
+    volumes:
+      - gridview_data:/data
+
+volumes:
+  gridview_data:
